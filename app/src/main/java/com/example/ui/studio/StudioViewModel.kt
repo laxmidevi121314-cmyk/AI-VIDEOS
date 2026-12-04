@@ -14,13 +14,17 @@ import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.example.ai.TalkingPhotoAiService
 import com.example.data.firebase.ProjectRepository
+import com.example.data.model.BgmStyle
 import com.example.data.model.CaptionStyle
 import com.example.data.model.DeliveryMood
 import com.example.data.model.FaceCalibration
 import com.example.data.model.FrameStyle
+import com.example.data.model.PromoTemplate
 import com.example.data.model.TalkingProject
 import com.example.data.model.UserProfile
+import com.example.data.model.VideoAspect
 import com.example.data.model.VoiceLanguage
+import com.example.media.PromoBranding
 import com.example.media.SynthesizedSpeech
 import com.example.media.TalkingVideoExporter
 import com.example.media.VoiceSynthesisEngine
@@ -40,6 +44,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -57,13 +62,19 @@ sealed interface ProjectsUiState {
 
 data class StudioEditorState(
     val projectId: String? = null,
-    val title: String = "My Talking Video",
+    val title: String = "Distributor Promo",
     val scriptText: String = VoiceLanguage.HI_IN.samplePromptHint,
-    val topicPrompt: String = "",
+    val topicPrompt: String = PromoTemplate.WholesaleOffer.defaultTopicHint,
     val language: VoiceLanguage = VoiceLanguage.HI_IN,
-    val mood: DeliveryMood = DeliveryMood.Natural,
+    val mood: DeliveryMood = DeliveryMood.Energetic,
+    val promoTemplate: PromoTemplate = PromoTemplate.WholesaleOffer,
+    val videoAspect: VideoAspect = VideoAspect.Reels916,
+    val bgmStyle: BgmStyle = BgmStyle.Corporate,
+    val businessName: String = "",
+    val offerBadge: String = PromoTemplate.WholesaleOffer.defaultBadgeHint,
+    val contactPhone: String = "",
     val voicePitch: Float = 1.0f,
-    val voiceSpeed: Float = 1.0f,
+    val voiceSpeed: Float = 1.04f,
     val calibration: FaceCalibration = FaceCalibration(
         mouthX = 0.50f,
         mouthY = 0.50f,
@@ -72,13 +83,15 @@ data class StudioEditorState(
         leftEyeY = 0.37f,
         rightEyeX = 0.57f,
         rightEyeY = 0.37f,
-        photoLabel = "Studio Portrait"
+        photoLabel = "Studio Presenter"
     ),
     val headMotionIntensity: Float = 1.0f,
     val captionStyle: CaptionStyle = CaptionStyle.Neon,
     val frameStyle: FrameStyle = FrameStyle.Cinema,
     val portraitBitmap: Bitmap? = null,
+    val productBitmap: Bitmap? = null,
     val localPhotoFile: String? = null,
+    val localProductFile: String? = null,
     val localVideoFile: String? = null,
     val isCalibrateMode: Boolean = false,
     val isAnalyzingPhoto: Boolean = false,
@@ -224,7 +237,8 @@ class StudioViewModel(
                         calibration = calibration,
                         title = calibration.suggestedTitle,
                         scriptText = calibration.suggestedScript,
-                        statusMessage = "Face calibrated (${calibration.photoLabel}) & script ready!"
+                        offerBadge = calibration.suggestedOfferBadge.ifBlank { it.offerBadge },
+                        statusMessage = "Face calibrated (${calibration.photoLabel}) & promo ready!"
                     )
                 }
             } catch (e: CancellationException) {
@@ -239,6 +253,51 @@ class StudioViewModel(
                     )
                 }
             }
+        }
+    }
+
+    fun onProductPhotoPicked(uri: Uri) {
+        stopPreview()
+        viewModelScope.launch {
+            try {
+                val (bmp, fileName) = withContext(Dispatchers.IO) {
+                    val decoded = decodeScaledBitmap(uri, maxDim = 1024)
+                        ?: throw IllegalStateException("Could not decode the selected product photo.")
+                    val photosDir = File(appContext.filesDir, "photos").apply { mkdirs() }
+                    val fileName = "product_${UUID.randomUUID().toString().take(10)}.jpg"
+                    val outFile = File(photosDir, fileName)
+                    FileOutputStream(outFile).use { fos ->
+                        decoded.compress(Bitmap.CompressFormat.JPEG, 92, fos)
+                    }
+                    decoded to fileName
+                }
+                _editorState.update {
+                    it.copy(
+                        productBitmap = bmp,
+                        localProductFile = fileName,
+                        lastExportedVideoPath = null,
+                        localVideoFile = null,
+                        statusMessage = "Product showcase photo added! Middle scene activated."
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Product photo pick failed", e)
+                _editorState.update {
+                    it.copy(errorMessage = e.localizedMessage ?: "Could not load product image.")
+                }
+            }
+        }
+    }
+
+    fun clearProductPhoto() {
+        _editorState.update {
+            it.copy(
+                productBitmap = null,
+                localProductFile = null,
+                statusMessage = "Product showcase removed."
+            )
         }
     }
 
@@ -285,34 +344,39 @@ class StudioViewModel(
                 it.copy(
                     isGeneratingScript = true,
                     errorMessage = null,
-                    statusMessage = "Gemini is writing your talking script..."
+                    statusMessage = "Gemini is creating your distributor promo..."
                 )
             }
             try {
-                aiService.generateTalkingScriptStream(
+                val plan = aiService.generateDistributorPromoPlan(
                     topic = state.topicPrompt,
                     photoLabel = state.calibration.photoLabel,
+                    promoTemplateLabel = state.promoTemplate.label,
+                    businessName = state.businessName,
+                    offerBadge = state.offerBadge,
+                    contactPhone = state.contactPhone,
                     language = state.language,
                     mood = state.mood
-                ).collect { script ->
-                    activeSpeechCache = null
-                    _editorState.update {
-                        it.copy(
-                            isGeneratingScript = false,
-                            scriptText = script,
-                            statusMessage = "AI script generated! Tap Preview Speaking to hear it."
-                        )
-                    }
+                )
+                activeSpeechCache = null
+                _editorState.update {
+                    it.copy(
+                        isGeneratingScript = false,
+                        title = plan.title,
+                        scriptText = plan.script,
+                        offerBadge = it.offerBadge.ifBlank { plan.offerBadge },
+                        statusMessage = "Promo script ready! Tap Preview Speaking to watch."
+                    )
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "AI script generation failed", e)
+                Log.e(TAG, "AI promo generation failed", e)
                 _editorState.update {
                     it.copy(
                         isGeneratingScript = false,
                         statusMessage = null,
-                        errorMessage = e.localizedMessage ?: "Failed to generate AI script."
+                        errorMessage = e.localizedMessage ?: "Failed to generate AI promo."
                     )
                 }
             }
@@ -346,6 +410,7 @@ class StudioViewModel(
                     language = state.language,
                     pitch = state.voicePitch,
                     speed = state.voiceSpeed,
+                    bgmStyle = state.bgmStyle,
                     fps = 24
                 )
                 activeSpeechCache = speech
@@ -510,13 +575,14 @@ class StudioViewModel(
 
                 _editorState.update { it.copy(projectId = savedId) }
 
-                // 2. Synthesize speech WAV + lip-sync envelope
+                // 2. Synthesize speech WAV + optional auto-ducked BGM + lip-sync envelope
                 val speech = voiceEngine.synthesizeSpeech(
                     projectId = savedId,
                     scriptText = state.scriptText,
                     language = state.language,
                     pitch = state.voicePitch,
                     speed = state.voiceSpeed,
+                    bgmStyle = state.bgmStyle,
                     fps = 24
                 )
                 activeSpeechCache = speech
@@ -532,6 +598,13 @@ class StudioViewModel(
                     frameStyle = state.frameStyle,
                     captionStyle = state.captionStyle,
                     headMotionIntensity = state.headMotionIntensity,
+                    videoAspect = state.videoAspect,
+                    branding = PromoBranding(
+                        businessName = state.businessName,
+                        offerBadge = state.offerBadge,
+                        contactPhone = state.contactPhone,
+                        productBitmap = state.productBitmap
+                    ),
                     onProgress = { progress ->
                         _editorState.update { it.copy(exportProgress = progress.coerceIn(0f, 1f)) }
                     }
@@ -583,6 +656,15 @@ class StudioViewModel(
                     BitmapFactory.decodeResource(appContext.resources, R.drawable.img_sample_avatar)
                 }
             }
+            val productBmp = withContext(Dispatchers.IO) {
+                val prodName = project.localProductFile
+                val prodFile = if (!prodName.isNullOrBlank()) {
+                    File(File(appContext.filesDir, "photos"), prodName)
+                } else null
+                if (prodFile != null && prodFile.exists()) {
+                    BitmapFactory.decodeFile(prodFile.absolutePath)
+                } else null
+            }
             val videoFile = project.localVideoFile?.let {
                 File(File(appContext.filesDir, "videos"), it).takeIf { f -> f.exists() }
             }
@@ -593,6 +675,12 @@ class StudioViewModel(
                     scriptText = project.scriptText,
                     language = VoiceLanguage.fromTag(project.languageTag),
                     mood = DeliveryMood.fromValue(project.mood),
+                    promoTemplate = PromoTemplate.fromValue(project.promoTemplate),
+                    videoAspect = VideoAspect.fromValue(project.videoAspect),
+                    bgmStyle = BgmStyle.fromValue(project.bgmStyle),
+                    businessName = project.businessName,
+                    offerBadge = project.offerBadge,
+                    contactPhone = project.contactPhone,
                     voicePitch = project.voicePitch.toFloat().coerceIn(0.6f, 1.5f),
                     voiceSpeed = project.voiceSpeed.toFloat().coerceIn(0.6f, 1.5f),
                     calibration = FaceCalibration(
@@ -605,7 +693,9 @@ class StudioViewModel(
                     captionStyle = CaptionStyle.fromValue(project.captionStyle),
                     frameStyle = FrameStyle.fromValue(project.frameStyle),
                     portraitBitmap = bmp,
+                    productBitmap = productBmp,
                     localPhotoFile = project.localPhotoFile,
+                    localProductFile = project.localProductFile,
                     localVideoFile = project.localVideoFile,
                     lastExportedVideoPath = videoFile?.absolutePath,
                     statusMessage = "Loaded \"${project.title}\" into Studio",
@@ -621,6 +711,8 @@ class StudioViewModel(
         _editorState.update { current ->
             StudioEditorState(
                 language = current.language,
+                businessName = current.businessName,
+                contactPhone = current.contactPhone,
                 portraitBitmap = current.portraitBitmap,
                 localPhotoFile = current.localPhotoFile,
                 calibration = current.calibration
@@ -644,6 +736,33 @@ class StudioViewModel(
                 _editorState.update {
                     it.copy(errorMessage = err.localizedMessage ?: "Failed to delete project.")
                 }
+            }
+        }
+    }
+
+    fun deleteAccountAndCloudData(
+        user: FirebaseUser,
+        onComplete: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        stopPreview()
+        viewModelScope.launch {
+            try {
+                projectRepository.deleteAllUserData(user.uid).getOrElse { throw it }
+                withContext(Dispatchers.IO) {
+                    listOf("photos", "videos", "audio").forEach { dirName ->
+                        File(appContext.filesDir, dirName).deleteRecursively()
+                    }
+                }
+                user.delete().await()
+                onComplete()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException) {
+                onError("For security, please Sign Out and Sign In again before deleting your account.")
+            } catch (e: Exception) {
+                Log.e(TAG, "Account deletion failed", e)
+                onError(e.localizedMessage ?: "Could not delete account. Please try again.")
             }
         }
     }
@@ -716,6 +835,42 @@ class StudioViewModel(
         _editorState.update { it.copy(headMotionIntensity = intensity.coerceIn(0f, 2f)) }
     }
 
+    fun selectPromoTemplate(template: PromoTemplate) {
+        _editorState.update { current ->
+            val shouldUpdateTopic = current.topicPrompt.isBlank() ||
+                PromoTemplate.entries.any { it.defaultTopicHint == current.topicPrompt }
+            val shouldUpdateBadge = current.offerBadge.isBlank() ||
+                PromoTemplate.entries.any { it.defaultBadgeHint == current.offerBadge }
+            current.copy(
+                promoTemplate = template,
+                topicPrompt = if (shouldUpdateTopic) template.defaultTopicHint else current.topicPrompt,
+                offerBadge = if (shouldUpdateBadge) template.defaultBadgeHint else current.offerBadge,
+                mood = if (template == PromoTemplate.Personal) DeliveryMood.Natural else DeliveryMood.Energetic
+            )
+        }
+    }
+
+    fun updateVideoAspect(aspect: VideoAspect) {
+        _editorState.update { it.copy(videoAspect = aspect) }
+    }
+
+    fun updateBgmStyle(bgmStyle: BgmStyle) {
+        activeSpeechCache = null
+        _editorState.update { it.copy(bgmStyle = bgmStyle) }
+    }
+
+    fun updateBusinessName(value: String) {
+        _editorState.update { it.copy(businessName = value.take(60)) }
+    }
+
+    fun updateOfferBadge(value: String) {
+        _editorState.update { it.copy(offerBadge = value.take(32)) }
+    }
+
+    fun updateContactPhone(value: String) {
+        _editorState.update { it.copy(contactPhone = value.take(24)) }
+    }
+
     fun updateFrameStyle(style: FrameStyle) {
         _editorState.update { it.copy(frameStyle = style) }
     }
@@ -771,6 +926,13 @@ class StudioViewModel(
             captionStyle = state.captionStyle.value,
             frameStyle = state.frameStyle.value,
             photoLabel = state.calibration.photoLabel,
+            promoTemplate = state.promoTemplate.value,
+            videoAspect = state.videoAspect.value,
+            bgmStyle = state.bgmStyle.value,
+            businessName = state.businessName,
+            offerBadge = state.offerBadge,
+            contactPhone = state.contactPhone,
+            localProductFile = state.localProductFile,
             durationSec = duration,
             exportedVideo = !state.localVideoFile.isNullOrBlank(),
             localPhotoFile = state.localPhotoFile,

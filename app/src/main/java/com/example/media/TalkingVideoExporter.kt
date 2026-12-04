@@ -27,9 +27,7 @@ private const val TAG = "TalkingVideoExporter"
 
 object TalkingVideoExporter {
 
-    private const val VIDEO_WIDTH = 544
-    private const val VIDEO_HEIGHT = 720
-    private const val VIDEO_BITRATE = 2_200_000
+    private const val VIDEO_BITRATE = 2_800_000
 
     suspend fun exportMp4(
         context: Context,
@@ -41,8 +39,12 @@ object TalkingVideoExporter {
         frameStyle: FrameStyle,
         captionStyle: CaptionStyle,
         headMotionIntensity: Float,
+        videoAspect: com.example.data.model.VideoAspect = com.example.data.model.VideoAspect.Reels916,
+        branding: PromoBranding = PromoBranding(),
         onProgress: (Float) -> Unit
     ): File = withContext(Dispatchers.Default) {
+        val videoWidth = videoAspect.exportWidth
+        val videoHeight = videoAspect.exportHeight
         val videoDir = File(context.filesDir, "videos").apply { mkdirs() }
         val safeId = projectId.ifBlank { "bolti_${System.currentTimeMillis()}" }
         val outFile = File(videoDir, "$safeId.mp4")
@@ -51,15 +53,16 @@ object TalkingVideoExporter {
         val fps = speech.fps.coerceIn(15, 30)
         val totalFrames = max(24, speech.amplitudeEnvelope.size)
         val skinColor = TalkingPhotoRenderer.sampleMouthSkinTone(portrait, calibration)
+        val meshBuffer = TalkingPhotoRenderer.createMeshBuffer()
 
-        val frameBitmap = Bitmap.createBitmap(VIDEO_WIDTH, VIDEO_HEIGHT, Bitmap.Config.ARGB_8888)
+        val frameBitmap = Bitmap.createBitmap(videoWidth, videoHeight, Bitmap.Config.ARGB_8888)
         val frameCanvas = Canvas(frameBitmap)
-        val argbPixels = IntArray(VIDEO_WIDTH * VIDEO_HEIGHT)
+        val argbPixels = IntArray(videoWidth * videoHeight)
 
         val videoFormat = MediaFormat.createVideoFormat(
             MediaFormat.MIMETYPE_VIDEO_AVC,
-            VIDEO_WIDTH,
-            VIDEO_HEIGHT
+            videoWidth,
+            videoHeight
         ).apply {
             setInteger(
                 MediaFormat.KEY_COLOR_FORMAT,
@@ -151,34 +154,36 @@ object TalkingVideoExporter {
                                     frameStyle = frameStyle,
                                     captionStyle = captionStyle,
                                     headMotionIntensity = headMotionIntensity,
-                                    cachedSkinColor = skinColor
+                                    cachedSkinColor = skinColor,
+                                    branding = branding,
+                                    meshBuffer = meshBuffer
                                 )
 
                                 frameBitmap.getPixels(
                                     argbPixels,
                                     0,
-                                    VIDEO_WIDTH,
+                                    videoWidth,
                                     0,
                                     0,
-                                    VIDEO_WIDTH,
-                                    VIDEO_HEIGHT
+                                    videoWidth,
+                                    videoHeight
                                 )
 
                                 val inputImage = videoEncoder.getInputImage(inIdx)
                                 val ptsUs = frameIndex * 1_000_000L / fps
                                 if (inputImage != null) {
-                                    fillYuv420Image(inputImage, argbPixels, VIDEO_WIDTH, VIDEO_HEIGHT)
+                                    fillYuv420Image(inputImage, argbPixels, videoWidth, videoHeight)
                                     videoEncoder.queueInputBuffer(
                                         inIdx,
                                         0,
-                                        VIDEO_WIDTH * VIDEO_HEIGHT * 3 / 2,
+                                        videoWidth * videoHeight * 3 / 2,
                                         ptsUs,
                                         0
                                     )
                                 } else {
                                     val inBuf = videoEncoder.getInputBuffer(inIdx)
                                     if (inBuf != null) {
-                                        val written = fillYuv420Buffer(inBuf, argbPixels, VIDEO_WIDTH, VIDEO_HEIGHT)
+                                        val written = fillYuv420Buffer(inBuf, argbPixels, videoWidth, videoHeight)
                                         videoEncoder.queueInputBuffer(inIdx, 0, written, ptsUs, 0)
                                     }
                                 }

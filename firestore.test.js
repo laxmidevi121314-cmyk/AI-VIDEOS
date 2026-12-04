@@ -89,7 +89,18 @@ test("Authenticated owner can create, update, list, and delete their talking pho
     .collection("projects")
     .doc("proj_1");
 
-  await assertSucceeds(projectRef.set(validProjectPayload(ALICE_UID)));
+  await assertSucceeds(
+    projectRef.set(
+      validProjectPayload(ALICE_UID, {
+        promoTemplate: "WholesaleOffer",
+        videoAspect: "Reels916",
+        bgmStyle: "Corporate",
+        businessName: "Balaji Distributors",
+        offerBadge: "15% MARGIN",
+        contactPhone: "+91 9876543210",
+      })
+    )
+  );
 
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("projects").get()
@@ -98,6 +109,7 @@ test("Authenticated owner can create, update, list, and delete their talking pho
   await assertSucceeds(
     projectRef.update({
       title: "Updated Greeting",
+      offerBadge: "20% OFF",
       exportedVideo: true,
       localVideoFile: "proj_1.mp4",
       durationSec: 5.2,

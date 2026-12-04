@@ -47,6 +47,12 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "deadline exceeded",
 )
 
+data class PromoScriptPlan(
+    val title: String,
+    val script: String,
+    val offerBadge: String
+)
+
 class TalkingPhotoAiService {
 
     private val analysisSchema = Schema.obj(
@@ -59,8 +65,17 @@ class TalkingPhotoAiService {
             "rightEyeX" to Schema.double(description = "Normalized X coordinate of viewer-right eye (0.1 to 0.9)"),
             "rightEyeY" to Schema.double(description = "Normalized Y coordinate of viewer-right eye (0.1 to 0.9)"),
             "photoLabel" to Schema.string(description = "Short 2-5 word description of the subject in the photo"),
-            "suggestedTitle" to Schema.string(description = "Catchy short video title under 40 chars"),
-            "suggestedScript" to Schema.string(description = "A natural 2-sentence talking script for this photo in the requested language and mood")
+            "suggestedTitle" to Schema.string(description = "Catchy short promo video title under 40 chars"),
+            "suggestedScript" to Schema.string(description = "A punchy 2-3 sentence business or presenter spoken script in the requested language and mood"),
+            "suggestedOfferBadge" to Schema.string(description = "Short 2-3 word callout badge like '15% MARGIN' or 'NEW STOCK'")
+        )
+    )
+
+    private val promoPlanSchema = Schema.obj(
+        properties = mapOf(
+            "suggestedTitle" to Schema.string(description = "Short catchy video title under 40 chars"),
+            "suggestedScript" to Schema.string(description = "High-converting 2-4 sentence spoken promo script under 460 chars"),
+            "suggestedOfferBadge" to Schema.string(description = "Punchy 2-3 word badge text in CAPS like '15% MARGIN' or 'BULK OFFER'")
         )
     )
 
@@ -68,6 +83,15 @@ class TalkingPhotoAiService {
         responseMimeType = "application/json"
         responseSchema = analysisSchema
         maxOutputTokens = 4096
+        thinkingConfig = thinkingConfig {
+            thinkingLevel = level
+        }
+    }
+
+    private fun promoPlanConfig(level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = promoPlanSchema
+        maxOutputTokens = 2048
         thinkingConfig = thinkingConfig {
             thinkingLevel = level
         }
@@ -91,6 +115,20 @@ class TalkingPhotoAiService {
         Firebase.ai.generativeModel(
             modelName = FALLBACK_MODEL,
             generationConfig = analysisConfig(ThinkingLevel.MINIMAL)
+        )
+    }
+
+    private val primaryPromoModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = PRIMARY_MODEL,
+            generationConfig = promoPlanConfig(ThinkingLevel.LOW)
+        )
+    }
+
+    private val fallbackPromoModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = FALLBACK_MODEL,
+            generationConfig = promoPlanConfig(ThinkingLevel.MINIMAL)
         )
     }
 
@@ -151,20 +189,19 @@ class TalkingPhotoAiService {
     ): FaceCalibration {
         val scaled = scaleForVision(bitmap, maxDim = 768)
         val langInstruction = when (language) {
-            VoiceLanguage.HI_IN -> "natural Hindi written in Hinglish/Devanagari-friendly spoken style (Roman or simple Hindi)"
-            VoiceLanguage.EN_IN -> "warm conversational Hinglish (Indian English + Hindi mix)"
-            VoiceLanguage.EN_US -> "crisp expressive English"
+            VoiceLanguage.HI_IN -> "natural Hindi/Hinglish spoken style that sounds clear on Indian Text-to-Speech"
+            VoiceLanguage.EN_IN -> "warm conversational Indian English + Hinglish mix"
+            VoiceLanguage.EN_US -> "crisp expressive commercial English"
         }
         val promptContent = content {
             image(scaled)
             text(
                 """
-                Analyze this portrait/character photo for a talking-photo video generator.
-                Estimate normalized coordinates (0.0 to 1.0 from top-left) for the mouth center (mouthX, mouthY),
-                mouthWidth, and both eyes (leftEyeX, leftEyeY, rightEyeX, rightEyeY).
+                Analyze this portrait/presenter photo for a professional talking-photo business promo generator.
+                Estimate precise normalized coordinates (0.0 to 1.0 from top-left) for the mouth center (mouthX, mouthY),
+                mouthWidth, and both eye centers (leftEyeX, leftEyeY, rightEyeX, rightEyeY).
                 If no clear human face exists, place landmarks on the main subject's face or center.
-                Also write a short 2-sentence spoken script in $langInstruction with a ${mood.label} tone
-                as if the subject in the photo is speaking directly to the viewer.
+                Also write a short, high-energy 2-sentence spoken business promo greeting in $langInstruction with a ${mood.label} tone.
                 Keep suggestedScript clean spoken words only (no stage directions, emojis, or quotes).
                 """.trimIndent()
             )
@@ -197,9 +234,69 @@ class TalkingPhotoAiService {
             leftEyeY = json.optDouble("leftEyeY", 0.40).toFloat().coerceIn(0.12f, 0.80f),
             rightEyeX = json.optDouble("rightEyeX", 0.58).toFloat().coerceIn(0.15f, 0.85f),
             rightEyeY = json.optDouble("rightEyeY", 0.40).toFloat().coerceIn(0.12f, 0.80f),
-            photoLabel = json.optString("photoLabel", "Portrait Subject").take(100).ifBlank { "Portrait Subject" },
-            suggestedTitle = json.optString("suggestedTitle", "AI Talking Video").take(80).ifBlank { "AI Talking Video" },
-            suggestedScript = json.optString("suggestedScript", language.samplePromptHint).take(2000).ifBlank { language.samplePromptHint }
+            photoLabel = json.optString("photoLabel", "Studio Presenter").take(100).ifBlank { "Studio Presenter" },
+            suggestedTitle = json.optString("suggestedTitle", "Distributor Promo").take(80).ifBlank { "Distributor Promo" },
+            suggestedScript = json.optString("suggestedScript", language.samplePromptHint).take(2000).ifBlank { language.samplePromptHint },
+            suggestedOfferBadge = json.optString("suggestedOfferBadge", "").take(28)
+        )
+    }
+
+    suspend fun generateDistributorPromoPlan(
+        topic: String,
+        photoLabel: String,
+        promoTemplateLabel: String,
+        businessName: String,
+        offerBadge: String,
+        contactPhone: String,
+        language: VoiceLanguage,
+        mood: DeliveryMood
+    ): PromoScriptPlan {
+        val langInstruction = when (language) {
+            VoiceLanguage.HI_IN -> "natural Hindi spoken style using clear phonetic Hindi/Hinglish words so Android Text-to-Speech pronounces them cleanly"
+            VoiceLanguage.EN_IN -> "persuasive Indian business Hinglish (English + crisp Hindi phrases)"
+            VoiceLanguage.EN_US -> "crisp, confident commercial English"
+        }
+        val cleanTopic = topic.trim().ifEmpty { "Wholesale distributor offer and fast delivery for retailers" }
+        val prompt = """
+            You are an expert commercial ad scriptwriter for Indian wholesalers, FMCG/pharma distributors, and retail dealers.
+            Create a high-converting 15-second video promo script with Hook -> Value/Margin Offer -> Call-to-Action.
+            Template Category: $promoTemplateLabel
+            Presenter in photo: $photoLabel
+            Business / Agency Name: ${businessName.ifBlank { "Our Distribution Agency" }}
+            Existing Offer Highlight: ${offerBadge.ifBlank { "Special wholesale margin" }}
+            Contact Phone: ${contactPhone.ifBlank { "WhatsApp number shown on screen" }}
+            User Prompt / Product Details: $cleanTopic
+            Language: $langInstruction
+            Tone: ${mood.label}
+            Rules:
+            - suggestedScript must contain ONLY clean spoken words (no brackets, stage cues, hashtags, emojis, or labels).
+            - Keep suggestedScript under 460 characters so it plays briskly as a WhatsApp Status / Reels video.
+            - If user did not specify an offer badge, suggest a punchy 2-3 word badge in CAPS (e.g. "15% MARGIN", "BULK DEAL", "NEW STOCK").
+        """.trimIndent()
+
+        val jsonString = runWithFallback(
+            primary = primaryPromoModel,
+            fallback = fallbackPromoModel
+        ) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    buffer.append(delta)
+                }
+            }
+            buffer.toString()
+        }
+
+        if (jsonString.isBlank()) {
+            throw IllegalStateException("AI returned an empty promo plan.")
+        }
+
+        val json = JSONObject(jsonString)
+        return PromoScriptPlan(
+            title = json.optString("suggestedTitle", "Business Promo").take(80).ifBlank { "Business Promo" },
+            script = json.optString("suggestedScript", cleanTopic).take(2000).ifBlank { cleanTopic },
+            offerBadge = json.optString("suggestedOfferBadge", offerBadge).take(32)
         )
     }
 

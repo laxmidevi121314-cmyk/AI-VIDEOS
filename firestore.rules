@@ -61,8 +61,15 @@ service cloud.firestore {
              data.photoLabel.size() <= 100 &&
              data.durationSec is number && data.durationSec >= 0.0 && data.durationSec <= 300.0 &&
              data.exportedVideo is bool &&
-             (!('localPhotoFile' in data) || (data.localPhotoFile is string && data.localPhotoFile.size() <= 200)) &&
-             (!('localVideoFile' in data) || (data.localVideoFile is string && data.localVideoFile.size() <= 200));
+              (!('localPhotoFile' in data) || (data.localPhotoFile is string && data.localPhotoFile.size() <= 200)) &&
+              (!('localVideoFile' in data) || (data.localVideoFile is string && data.localVideoFile.size() <= 200)) &&
+              (!('promoTemplate' in data) || (data.promoTemplate is string && data.promoTemplate in ['WholesaleOffer', 'NewStock', 'FestivalScheme', 'DealerInvite', 'Personal'])) &&
+              (!('videoAspect' in data) || (data.videoAspect is string && data.videoAspect in ['Reels916', 'Portrait34', 'Square11'])) &&
+              (!('bgmStyle' in data) || (data.bgmStyle is string && data.bgmStyle in ['Off', 'Corporate', 'Energetic'])) &&
+              (!('businessName' in data) || (data.businessName is string && data.businessName.size() <= 60)) &&
+              (!('offerBadge' in data) || (data.offerBadge is string && data.offerBadge.size() <= 32)) &&
+              (!('contactPhone' in data) || (data.contactPhone is string && data.contactPhone.size() <= 24)) &&
+              (!('localProductFile' in data) || (data.localProductFile is string && data.localProductFile.size() <= 200));
     }
 
     match /users/{userId} {
@@ -106,6 +113,8 @@ service cloud.firestore {
                            'voicePitch', 'voiceSpeed', 'mouthX', 'mouthY', 'mouthWidth',
                            'headTiltScale', 'captionStyle', 'frameStyle', 'photoLabel',
                            'durationSec', 'exportedVideo', 'localPhotoFile', 'localVideoFile',
+                           'promoTemplate', 'videoAspect', 'bgmStyle', 'businessName',
+                           'offerBadge', 'contactPhone', 'localProductFile',
                            'createdAt', 'updatedAt'
                          ]) &&
                          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
@@ -123,6 +132,8 @@ service cloud.firestore {
                            'voicePitch', 'voiceSpeed', 'mouthX', 'mouthY', 'mouthWidth',
                            'headTiltScale', 'captionStyle', 'frameStyle', 'photoLabel',
                            'durationSec', 'exportedVideo', 'localPhotoFile', 'localVideoFile',
+                           'promoTemplate', 'videoAspect', 'bgmStyle', 'businessName',
+                           'offerBadge', 'contactPhone', 'localProductFile',
                            'updatedAt'
                          ]);
 

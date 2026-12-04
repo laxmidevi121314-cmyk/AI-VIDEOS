@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -32,10 +33,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -215,7 +219,39 @@ fun AccountScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            // Data & Privacy Transparency Card (Play Store Compliance)
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = StudioSurface),
+                border = BorderStroke(1.dp, StudioOutline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Privacy & Data Usage",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Your presenter and product photos remain stored privately on your device. Selected photos are analyzed securely via Firebase AI only when calibrating landmarks, and your promo scripts sync to your private Google account.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            var showDeleteDialog by remember { mutableStateOf(false) }
+            var deleteError by remember { mutableStateOf<String?>(null) }
+            var isDeleting by remember { mutableStateOf(false) }
+
+            if (deleteError != null) {
+                Text(
+                    text = deleteError.orEmpty(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
 
             OutlinedButton(
                 onClick = {
@@ -223,8 +259,8 @@ fun AccountScreen(
                     signOut(credentialManager = credentialManager, scope = scope)
                 },
                 shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                border = BorderStroke(1.5.dp, CyanAccent.copy(alpha = 0.7f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = CyanAccent),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
@@ -238,6 +274,63 @@ fun AccountScreen(
                 Text(
                     text = stringResource(R.string.sign_out),
                     style = MaterialTheme.typography.labelLarge
+                )
+            }
+
+            OutlinedButton(
+                onClick = { showDeleteDialog = true },
+                enabled = !isDeleting,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .testTag("delete_account_button")
+            ) {
+                Text(
+                    text = if (isDeleting) "Deleting Account..." else "Delete Account & All Data",
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+
+            if (showDeleteDialog) {
+                AlertDialog(
+                    onDismissRequest = { if (!isDeleting) showDeleteDialog = false },
+                    title = { Text("Delete Account & Data?") },
+                    text = {
+                        Text("This permanently deletes your cloud projects, local saved videos, and BoltiPhoto account. This action cannot be undone.")
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                isDeleting = true
+                                deleteError = null
+                                viewModel.deleteAccountAndCloudData(
+                                    user = user,
+                                    onComplete = {
+                                        isDeleting = false
+                                        showDeleteDialog = false
+                                        signOut(credentialManager = credentialManager, scope = scope)
+                                    },
+                                    onError = { msg ->
+                                        isDeleting = false
+                                        showDeleteDialog = false
+                                        deleteError = msg
+                                    }
+                                )
+                            }
+                        ) {
+                            Text("Delete Forever", color = MaterialTheme.colorScheme.error)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = { showDeleteDialog = false }
+                        ) {
+                            Text("Cancel")
+                        }
+                    }
                 )
             }
         }

@@ -44,14 +44,85 @@ enum class CaptionStyle(val value: String, val label: String) {
 }
 
 enum class FrameStyle(val value: String, val label: String) {
-    Cinema("Cinema", "Cinema Frame"),
-    Podcast("Podcast", "Podcast Mic"),
-    NeonPulse("NeonPulse", "Neon Pulse"),
+    Cinema("Cinema", "Business Pro"),
+    Podcast("Podcast", "Live Studio"),
+    NeonPulse("NeonPulse", "Glow Ad"),
     Clean("Clean", "Clean Full");
 
     companion object {
         fun fromValue(raw: String): FrameStyle =
             entries.firstOrNull { it.value == raw } ?: Cinema
+    }
+}
+
+enum class PromoTemplate(
+    val value: String,
+    val label: String,
+    val defaultTopicHint: String,
+    val defaultBadgeHint: String
+) {
+    WholesaleOffer(
+        value = "WholesaleOffer",
+        label = "Wholesale Offer",
+        defaultTopicHint = "Retailers ke liye 15% extra wholesale margin aur bulk scheme",
+        defaultBadgeHint = "15% MARGIN"
+    ),
+    NewStock(
+        value = "NewStock",
+        label = "New Stock",
+        defaultTopicHint = "Naya fast-moving stock ab godown mein ready hai, aaj hi order book karein",
+        defaultBadgeHint = "NEW STOCK"
+    ),
+    FestivalScheme(
+        value = "FestivalScheme",
+        label = "Festival Scheme",
+        defaultTopicHint = "Festive dhamaka scheme: har 10 peti par 1 peti bilkul free",
+        defaultBadgeHint = "BUY 10 GET 1"
+    ),
+    DealerInvite(
+        value = "DealerInvite",
+        label = "Dealer Invite",
+        defaultTopicHint = "Apne area ke dealership aur distributor partnership ke liye aaj hi judiye",
+        defaultBadgeHint = "DEALERSHIP"
+    ),
+    Personal(
+        value = "Personal",
+        label = "Personal / Reel",
+        defaultTopicHint = "Namaste dosto, aaj ka ek khaas sandesh",
+        defaultBadgeHint = ""
+    );
+
+    companion object {
+        fun fromValue(raw: String): PromoTemplate =
+            entries.firstOrNull { it.value == raw } ?: WholesaleOffer
+    }
+}
+
+enum class VideoAspect(
+    val value: String,
+    val label: String,
+    val exportWidth: Int,
+    val exportHeight: Int,
+    val previewRatio: Float
+) {
+    Reels916("Reels916", "9:16 Reels / Status", 544, 960, 9f / 16f),
+    Portrait34("Portrait34", "3:4 Classic", 544, 720, 3f / 4f),
+    Square11("Square11", "1:1 Post", 640, 640, 1f);
+
+    companion object {
+        fun fromValue(raw: String): VideoAspect =
+            entries.firstOrNull { it.value == raw } ?: Reels916
+    }
+}
+
+enum class BgmStyle(val value: String, val label: String) {
+    Off("Off", "Voice Only"),
+    Corporate("Corporate", "Business Groove"),
+    Energetic("Energetic", "Upbeat Promo");
+
+    companion object {
+        fun fromValue(raw: String): BgmStyle =
+            entries.firstOrNull { it.value == raw } ?: Corporate
     }
 }
 
@@ -63,9 +134,10 @@ data class FaceCalibration(
     val leftEyeY: Float = 0.40f,
     val rightEyeX: Float = 0.58f,
     val rightEyeY: Float = 0.40f,
-    val photoLabel: String = "Studio Portrait",
-    val suggestedTitle: String = "My Talking Photo",
-    val suggestedScript: String = ""
+    val photoLabel: String = "Studio Presenter",
+    val suggestedTitle: String = "Distributor Promo",
+    val suggestedScript: String = "",
+    val suggestedOfferBadge: String = ""
 )
 
 @Keep
@@ -97,6 +169,13 @@ data class TalkingProject(
     val captionStyle: String = CaptionStyle.Neon.value,
     val frameStyle: String = FrameStyle.Cinema.value,
     val photoLabel: String = "Studio Portrait",
+    val promoTemplate: String = PromoTemplate.WholesaleOffer.value,
+    val videoAspect: String = VideoAspect.Reels916.value,
+    val bgmStyle: String = BgmStyle.Corporate.value,
+    val businessName: String = "",
+    val offerBadge: String = "",
+    val contactPhone: String = "",
+    val localProductFile: String? = null,
     val durationSec: Double = 0.0,
     val exportedVideo: Boolean = false,
     val localPhotoFile: String? = null,
@@ -120,6 +199,13 @@ data class TalkingProject(
             "captionStyle" to CaptionStyle.fromValue(captionStyle).value,
             "frameStyle" to FrameStyle.fromValue(frameStyle).value,
             "photoLabel" to photoLabel.trim().take(100),
+            "promoTemplate" to PromoTemplate.fromValue(promoTemplate).value,
+            "videoAspect" to VideoAspect.fromValue(videoAspect).value,
+            "bgmStyle" to BgmStyle.fromValue(bgmStyle).value,
+            "businessName" to businessName.trim().take(60),
+            "offerBadge" to offerBadge.trim().take(32),
+            "contactPhone" to contactPhone.trim().take(24),
+            "localProductFile" to localProductFile?.take(200),
             "durationSec" to durationSec.coerceIn(0.0, 300.0),
             "exportedVideo" to exportedVideo,
             "localPhotoFile" to localPhotoFile?.take(200),
@@ -146,6 +232,13 @@ data class TalkingProject(
             "captionStyle" to CaptionStyle.fromValue(captionStyle).value,
             "frameStyle" to FrameStyle.fromValue(frameStyle).value,
             "photoLabel" to photoLabel.trim().take(100),
+            "promoTemplate" to PromoTemplate.fromValue(promoTemplate).value,
+            "videoAspect" to VideoAspect.fromValue(videoAspect).value,
+            "bgmStyle" to BgmStyle.fromValue(bgmStyle).value,
+            "businessName" to businessName.trim().take(60),
+            "offerBadge" to offerBadge.trim().take(32),
+            "contactPhone" to contactPhone.trim().take(24),
+            "localProductFile" to localProductFile?.take(200),
             "durationSec" to durationSec.coerceIn(0.0, 300.0),
             "exportedVideo" to exportedVideo,
             "localPhotoFile" to localPhotoFile?.take(200),

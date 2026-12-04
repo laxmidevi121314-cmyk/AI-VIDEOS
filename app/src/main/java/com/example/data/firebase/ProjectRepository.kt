@@ -217,4 +217,29 @@ class ProjectRepository(
             Result.failure(e)
         }
     }
+
+    suspend fun deleteAllUserData(userId: String): Result<Unit> {
+        val uid = auth.currentUser?.uid
+            ?: return Result.failure(IllegalStateException("User must be signed in with Google."))
+        if (uid != userId) {
+            return Result.failure(IllegalStateException("Signed-in user mismatch"))
+        }
+        val userDoc = db.collection("users").document(uid)
+        val projectsCol = userDoc.collection("projects")
+        return try {
+            val snapshot = projectsCol.get().await()
+            snapshot.documents.chunked(400).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { batch.delete(it.reference) }
+                batch.commit().await()
+            }
+            userDoc.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, userDoc.path)
+            Result.failure(e)
+        }
+    }
 }

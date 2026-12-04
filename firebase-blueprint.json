@@ -112,6 +112,37 @@
           "type": "string",
           "description": "Optional on-device filename inside app filesDir/videos."
         },
+        "promoTemplate": {
+          "type": "string",
+          "enum": ["WholesaleOffer", "NewStock", "FestivalScheme", "DealerInvite", "Personal"],
+          "description": "Distributor or creator video preset template."
+        },
+        "videoAspect": {
+          "type": "string",
+          "enum": ["Reels916", "Portrait34", "Square11"],
+          "description": "Export canvas aspect ratio preset."
+        },
+        "bgmStyle": {
+          "type": "string",
+          "enum": ["Off", "Corporate", "Energetic"],
+          "description": "Background promo music bed style."
+        },
+        "businessName": {
+          "type": "string",
+          "description": "Distributor or agency brand name overlay."
+        },
+        "offerBadge": {
+          "type": "string",
+          "description": "Short offer or margin callout badge."
+        },
+        "contactPhone": {
+          "type": "string",
+          "description": "WhatsApp or order phone number overlay."
+        },
+        "localProductFile": {
+          "type": "string",
+          "description": "Optional on-device product showcase image inside app filesDir/photos."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

@@ -27,6 +27,8 @@ import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -68,9 +70,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.model.BgmStyle
 import com.example.data.model.CaptionStyle
 import com.example.data.model.DeliveryMood
 import com.example.data.model.FrameStyle
+import com.example.data.model.PromoTemplate
+import com.example.data.model.VideoAspect
 import com.example.data.model.VoiceLanguage
 import com.example.ui.theme.CoralPrimary
 import com.example.ui.theme.CyanAccent
@@ -101,15 +106,28 @@ fun StudioScreen(
         }
     )
 
+    val productPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+        onResult = { uri ->
+            if (uri != null) {
+                viewModel.onProductPhotoPicked(uri)
+            }
+        }
+    )
+
     val launchPhotoPicker = {
         photoPickerLauncher.launch(
             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
         )
     }
 
-    Box(
-        modifier = modifier.fillMaxSize()
-    ) {
+    val launchProductPicker = {
+        productPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -118,7 +136,6 @@ fun StudioScreen(
                 .widthIn(max = 640.dp)
                 .align(Alignment.TopCenter)
         ) {
-            // Top Studio Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -131,7 +148,7 @@ fun StudioScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "Upload photo, write script & export AI video",
+                        text = "Distributor & AI Promo Video Studio",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -175,7 +192,6 @@ fun StudioScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Status / Error Banner
             AnimatedVisibility(visible = state.errorMessage != null || state.statusMessage != null) {
                 val isError = state.errorMessage != null
                 val bannerText = state.errorMessage ?: state.statusMessage.orEmpty()
@@ -213,10 +229,10 @@ fun StudioScreen(
                 }
             }
 
-            // Live Talking Photo Stage
             TalkingStagePreview(
                 state = state,
                 onUploadPhotoClick = launchPhotoPicker,
+                onUploadProductClick = launchProductPicker,
                 onCalibrateClick = { viewModel.recalibrateWithAi() },
                 onToggleManualAnchor = { viewModel.toggleCalibrateMode() },
                 onMouthTapped = { nx, ny -> viewModel.updateMouthPosition(nx, ny) }
@@ -224,7 +240,6 @@ fun StudioScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Primary Playback & Export Action Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -298,7 +313,6 @@ fun StudioScreen(
                 }
             }
 
-            // Export Progress Bar
             AnimatedVisibility(visible = state.isExportingVideo) {
                 Column(modifier = Modifier.padding(top = 10.dp)) {
                     LinearProgressIndicator(
@@ -312,7 +326,6 @@ fun StudioScreen(
                 }
             }
 
-            // Ready MP4 Card
             val exportedFile = remember(state.lastExportedVideoPath) {
                 state.lastExportedVideoPath?.let { File(it) }?.takeIf { it.exists() }
             }
@@ -339,12 +352,12 @@ fun StudioScreen(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "MP4 Talking Video Ready",
+                                    text = "Promo MP4 Ready",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = Color.White
                                 )
                                 Text(
-                                    text = "${exportedFile.name} • ${(exportedFile.length() / 1024)} KB",
+                                    text = "${state.videoAspect.label.substringBefore(" ")} • ${(exportedFile.length() / 1024)} KB",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -358,7 +371,7 @@ fun StudioScreen(
                             IconButton(
                                 onClick = {
                                     val shareIntent = viewModel.createShareVideoIntent(exportedFile)
-                                    context.startActivity(Intent.createChooser(shareIntent, "Share Talking Video"))
+                                    context.startActivity(Intent.createChooser(shareIntent, "Share Promo Video"))
                                 },
                                 modifier = Modifier.testTag("share_exported_mp4_button")
                             ) {
@@ -375,7 +388,6 @@ fun StudioScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Studio Controls Card
             Card(
                 shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(containerColor = StudioSurface),
@@ -391,43 +403,51 @@ fun StudioScreen(
                         Tab(
                             selected = selectedTab == 0,
                             onClick = { selectedTab = 0 },
-                            text = { Text("Script & AI", style = MaterialTheme.typography.labelLarge) }
+                            text = { Text("Promo & AI", style = MaterialTheme.typography.labelLarge) }
                         )
                         Tab(
                             selected = selectedTab == 1,
                             onClick = { selectedTab = 1 },
-                            text = { Text("Voice & Motion", style = MaterialTheme.typography.labelLarge) }
+                            text = { Text("Brand & Offer", style = MaterialTheme.typography.labelLarge) }
                         )
                         Tab(
                             selected = selectedTab == 2,
                             onClick = { selectedTab = 2 },
-                            text = { Text("Style & Face", style = MaterialTheme.typography.labelLarge) }
+                            text = { Text("Voice & Style", style = MaterialTheme.typography.labelLarge) }
                         )
                     }
 
                     Column(modifier = Modifier.padding(16.dp)) {
                         when (selectedTab) {
-                            0 -> ScriptAndAiTab(
+                            0 -> PromoAndAiTab(
                                 state = state,
-                                onTitleChange = viewModel::updateTitle,
+                                onTemplateSelect = viewModel::selectPromoTemplate,
                                 onTopicChange = viewModel::updateTopicPrompt,
                                 onScriptChange = viewModel::updateScriptText,
                                 onLanguageSelect = viewModel::updateLanguage,
                                 onMoodSelect = viewModel::updateMood,
-                                onGenerateScript = viewModel::generateAiScript
+                                onGenerateScript = viewModel::generateAiScript,
+                                onUploadPresenter = launchPhotoPicker,
+                                onUploadProduct = launchProductPicker,
+                                onClearProduct = viewModel::clearProductPhoto
                             )
-                            1 -> VoiceAndMotionTab(
+                            1 -> BrandAndOfferTab(
                                 state = state,
+                                onTitleChange = viewModel::updateTitle,
+                                onBusinessNameChange = viewModel::updateBusinessName,
+                                onOfferBadgeChange = viewModel::updateOfferBadge,
+                                onContactPhoneChange = viewModel::updateContactPhone,
+                                onVideoAspectSelect = viewModel::updateVideoAspect
+                            )
+                            else -> VoiceAndStyleTab(
+                                state = state,
+                                onBgmSelect = viewModel::updateBgmStyle,
                                 onPitchChange = viewModel::updateVoicePitch,
                                 onSpeedChange = viewModel::updateVoiceSpeed,
-                                onHeadMotionChange = viewModel::updateHeadMotion
-                            )
-                            else -> StyleAndFaceTab(
-                                state = state,
+                                onHeadMotionChange = viewModel::updateHeadMotion,
                                 onFrameStyleSelect = viewModel::updateFrameStyle,
                                 onCaptionStyleSelect = viewModel::updateCaptionStyle,
                                 onMouthWidthChange = viewModel::updateMouthWidth,
-                                onUploadPhoto = launchPhotoPicker,
                                 onUseSamplePortrait = { viewModel.loadSamplePortrait(runAiCalibration = false) }
                             )
                         }
@@ -441,33 +461,21 @@ fun StudioScreen(
 }
 
 @Composable
-private fun ScriptAndAiTab(
+private fun PromoAndAiTab(
     state: StudioEditorState,
-    onTitleChange: (String) -> Unit,
+    onTemplateSelect: (PromoTemplate) -> Unit,
     onTopicChange: (String) -> Unit,
     onScriptChange: (String) -> Unit,
     onLanguageSelect: (VoiceLanguage) -> Unit,
     onMoodSelect: (DeliveryMood) -> Unit,
-    onGenerateScript: () -> Unit
+    onGenerateScript: () -> Unit,
+    onUploadPresenter: () -> Unit,
+    onUploadProduct: () -> Unit,
+    onClearProduct: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedTextField(
-            value = state.title,
-            onValueChange = onTitleChange,
-            label = { Text("Video Title") },
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = CyanAccent,
-                unfocusedBorderColor = StudioOutline
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("video_title_input")
-        )
-
         Text(
-            text = "Voice Language",
+            text = "Distributor Video Template",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurface
         )
@@ -475,38 +483,70 @@ private fun ScriptAndAiTab(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            VoiceLanguage.entries.forEach { lang ->
+            PromoTemplate.entries.forEach { template ->
                 FilterChip(
-                    selected = state.language == lang,
-                    onClick = { onLanguageSelect(lang) },
-                    label = { Text(lang.label) },
+                    selected = state.promoTemplate == template,
+                    onClick = { onTemplateSelect(template) },
+                    label = { Text(template.label) },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = CoralPrimary.copy(alpha = 0.22f),
-                        selectedLabelColor = CoralPrimary
+                        selectedContainerColor = VioletSecondary.copy(alpha = 0.24f),
+                        selectedLabelColor = VioletSecondary
                     )
                 )
             }
         }
 
-        Text(
-            text = "Delivery Mood",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface
-        )
+        // Photo Pickers Row (Presenter + Product Showcase)
         Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            DeliveryMood.entries.forEach { mood ->
-                FilterChip(
-                    selected = state.mood == mood,
-                    onClick = { onMoodSelect(mood) },
-                    label = { Text(mood.label) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = CyanAccent.copy(alpha = 0.22f),
-                        selectedLabelColor = CyanAccent
-                    )
+            OutlinedButton(
+                onClick = onUploadPresenter,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("tab_upload_photo_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.AddPhotoAlternate,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
                 )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Presenter Photo")
+            }
+            OutlinedButton(
+                onClick = onUploadProduct,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (state.productBitmap != null) CyanAccent else StudioOutline
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("tab_upload_product_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Inventory2,
+                    contentDescription = null,
+                    tint = if (state.productBitmap != null) CyanAccent else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (state.productBitmap != null) "Change Product" else "Product Photo")
+            }
+            if (state.productBitmap != null) {
+                IconButton(
+                    onClick = onClearProduct,
+                    modifier = Modifier.testTag("clear_product_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.DeleteOutline,
+                        contentDescription = "Remove product photo",
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         }
 
@@ -518,7 +558,7 @@ private fun ScriptAndAiTab(
             OutlinedTextField(
                 value = state.topicPrompt,
                 onValueChange = onTopicChange,
-                label = { Text("AI Topic (e.g., Diwali wish, Tech reel)") },
+                label = { Text("Product / Offer Prompt") },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -550,16 +590,60 @@ private fun ScriptAndAiTab(
                 } else {
                     Icon(
                         imageVector = Icons.Filled.AutoAwesome,
-                        contentDescription = "Generate AI script"
+                        contentDescription = "AI Create Promo"
                     )
                 }
+            }
+        }
+
+        Text(
+            text = "Voice Language",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            VoiceLanguage.entries.forEach { lang ->
+                FilterChip(
+                    selected = state.language == lang,
+                    onClick = { onLanguageSelect(lang) },
+                    label = { Text(lang.label) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = CoralPrimary.copy(alpha = 0.22f),
+                        selectedLabelColor = CoralPrimary
+                    )
+                )
+            }
+        }
+
+        Text(
+            text = "Delivery Tone",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            DeliveryMood.entries.forEach { mood ->
+                FilterChip(
+                    selected = state.mood == mood,
+                    onClick = { onMoodSelect(mood) },
+                    label = { Text(mood.label) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = CyanAccent.copy(alpha = 0.22f),
+                        selectedLabelColor = CyanAccent
+                    )
+                )
             }
         }
 
         OutlinedTextField(
             value = state.scriptText,
             onValueChange = onScriptChange,
-            label = { Text("What should the photo say?") },
+            label = { Text("Spoken Promo Script") },
             minLines = 3,
             maxLines = 6,
             shape = RoundedCornerShape(14.dp),
@@ -578,13 +662,113 @@ private fun ScriptAndAiTab(
 }
 
 @Composable
-private fun VoiceAndMotionTab(
+private fun BrandAndOfferTab(
     state: StudioEditorState,
+    onTitleChange: (String) -> Unit,
+    onBusinessNameChange: (String) -> Unit,
+    onOfferBadgeChange: (String) -> Unit,
+    onContactPhoneChange: (String) -> Unit,
+    onVideoAspectSelect: (VideoAspect) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedTextField(
+            value = state.title,
+            onValueChange = onTitleChange,
+            label = { Text("Video Title") },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("video_title_input")
+        )
+        OutlinedTextField(
+            value = state.businessName,
+            onValueChange = onBusinessNameChange,
+            label = { Text("Agency / Distributor Name (e.g. Balaji Traders)") },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("business_name_input")
+        )
+        OutlinedTextField(
+            value = state.offerBadge,
+            onValueChange = onOfferBadgeChange,
+            label = { Text("Offer / Margin Badge (e.g. 15% MARGIN)") },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("offer_badge_input")
+        )
+        OutlinedTextField(
+            value = state.contactPhone,
+            onValueChange = onContactPhoneChange,
+            label = { Text("WhatsApp / Order Number (shown on video)") },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("contact_phone_input")
+        )
+
+        Text(
+            text = "Video Size Format",
+            style = MaterialTheme.typography.labelLarge
+        )
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            VideoAspect.entries.forEach { aspect ->
+                FilterChip(
+                    selected = state.videoAspect == aspect,
+                    onClick = { onVideoAspectSelect(aspect) },
+                    label = { Text(aspect.label) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = CoralPrimary.copy(alpha = 0.22f),
+                        selectedLabelColor = CoralPrimary
+                    )
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceAndStyleTab(
+    state: StudioEditorState,
+    onBgmSelect: (BgmStyle) -> Unit,
     onPitchChange: (Float) -> Unit,
     onSpeedChange: (Float) -> Unit,
-    onHeadMotionChange: (Float) -> Unit
+    onHeadMotionChange: (Float) -> Unit,
+    onFrameStyleSelect: (FrameStyle) -> Unit,
+    onCaptionStyleSelect: (CaptionStyle) -> Unit,
+    onMouthWidthChange: (Float) -> Unit,
+    onUseSamplePortrait: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text(
+            text = "Background Promo Music",
+            style = MaterialTheme.typography.labelLarge
+        )
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            BgmStyle.entries.forEach { bgm ->
+                FilterChip(
+                    selected = state.bgmStyle == bgm,
+                    onClick = { onBgmSelect(bgm) },
+                    label = { Text(bgm.label) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = CyanAccent.copy(alpha = 0.22f),
+                        selectedLabelColor = CyanAccent
+                    )
+                )
+            }
+        }
+
         SliderControlRow(
             label = "Voice Pitch",
             valueText = String.format("%.2fx", state.voicePitch),
@@ -609,19 +793,7 @@ private fun VoiceAndMotionTab(
             accent = VioletSecondary,
             onValueChange = onHeadMotionChange
         )
-    }
-}
 
-@Composable
-private fun StyleAndFaceTab(
-    state: StudioEditorState,
-    onFrameStyleSelect: (FrameStyle) -> Unit,
-    onCaptionStyleSelect: (CaptionStyle) -> Unit,
-    onMouthWidthChange: (Float) -> Unit,
-    onUploadPhoto: () -> Unit,
-    onUseSamplePortrait: () -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(
             text = "Video Frame Style",
             style = MaterialTheme.typography.labelLarge
@@ -673,34 +845,14 @@ private fun StyleAndFaceTab(
             onValueChange = onMouthWidthChange
         )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        OutlinedButton(
+            onClick = onUseSamplePortrait,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("use_demo_portrait_button")
         ) {
-            OutlinedButton(
-                onClick = onUploadPhoto,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("style_upload_photo_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.AddPhotoAlternate,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Upload Photo")
-            }
-            OutlinedButton(
-                onClick = onUseSamplePortrait,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("use_demo_portrait_button")
-            ) {
-                Text("Demo Portrait")
-            }
+            Text("Use Demo Presenter Portrait")
         }
     }
 }

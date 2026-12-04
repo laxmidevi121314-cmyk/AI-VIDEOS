@@ -71,6 +71,7 @@ class VoiceSynthesisEngine(context: Context) {
         language: VoiceLanguage,
         pitch: Float,
         speed: Float,
+        bgmStyle: com.example.data.model.BgmStyle = com.example.data.model.BgmStyle.Off,
         fps: Int = 24
     ): SynthesizedSpeech = withContext(Dispatchers.IO) {
         val engine = ensureTts()
@@ -79,29 +80,47 @@ class VoiceSynthesisEngine(context: Context) {
         if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
             Log.w(TAG, "Locale ${language.tag} not fully supported (code=$langResult), falling back to default")
             engine.setLanguage(Locale.US)
+        } else {
+            // Prefer a high-quality local/network neural voice matching the locale if installed
+            runCatching {
+                val bestVoice = engine.voices
+                    ?.filter { it.locale.language == locale.language && !it.isNetworkConnectionRequired }
+                    ?.maxByOrNull { it.quality }
+                if (bestVoice != null) {
+                    engine.voice = bestVoice
+                }
+            }
         }
         engine.setPitch(pitch.coerceIn(0.6f, 1.5f))
         engine.setSpeechRate(speed.coerceIn(0.6f, 1.5f))
 
         val audioDir = File(appContext.filesDir, "audio").apply { mkdirs() }
         val safeId = projectId.ifBlank { "draft_${UUID.randomUUID().toString().take(8)}" }
-        val outFile = File(audioDir, "$safeId.wav")
-        if (outFile.exists()) {
-            outFile.delete()
-        }
+        val rawFile = File(audioDir, "${safeId}_voice.wav")
+        val mixedFile = File(audioDir, "$safeId.wav")
+        if (rawFile.exists()) rawFile.delete()
+        if (mixedFile.exists()) mixedFile.delete()
 
         val synthSucceeded = try {
-            synthesizeToWavFile(engine, scriptText, outFile)
+            synthesizeToWavFile(engine, scriptText, rawFile)
         } catch (e: Exception) {
             Log.w(TAG, "synthesizeToFile failed, using live TTS fallback envelope", e)
             false
         }
 
-        if (synthSucceeded && outFile.exists() && outFile.length() > 64L) {
-            val wavInfo = parseWavEnvelope(outFile, fps)
+        if (synthSucceeded && rawFile.exists() && rawFile.length() > 64L) {
+            val wavInfo = parseWavEnvelope(rawFile, fps)
             if (wavInfo.durationMs > 200L && wavInfo.envelope.isNotEmpty()) {
+                val finalFile = if (bgmStyle != com.example.data.model.BgmStyle.Off) {
+                    val mixedOk = runCatching {
+                        mixPromoBgmIntoWav(rawFile, mixedFile, wavInfo.envelope, fps, bgmStyle)
+                    }.getOrDefault(false)
+                    if (mixedOk && mixedFile.exists()) mixedFile else rawFile
+                } else {
+                    rawFile
+                }
                 return@withContext SynthesizedSpeech(
-                    wavFile = outFile,
+                    wavFile = finalFile,
                     durationMs = wavInfo.durationMs,
                     fps = fps,
                     amplitudeEnvelope = wavInfo.envelope,
@@ -110,7 +129,7 @@ class VoiceSynthesisEngine(context: Context) {
             }
         }
 
-        // Fallback if emulator lacks offline TTS file writer: build natural syllable-cadence envelope
+        // Fallback if device lacks offline TTS file writer: build natural syllable-cadence envelope
         val estimatedWords = scriptText.trim().split(Regex("\\s+")).filter { it.isNotBlank() }.size.coerceAtLeast(1)
         val estimatedMs = ((estimatedWords / (2.4f * speed.coerceIn(0.6f, 1.5f))) * 1000f)
             .toLong()
@@ -123,6 +142,136 @@ class VoiceSynthesisEngine(context: Context) {
             amplitudeEnvelope = fallbackEnvelope,
             usedLiveTtsFallback = true
         )
+    }
+
+    private fun mixPromoBgmIntoWav(
+        srcVoiceWav: File,
+        dstMixedWav: File,
+        voiceEnvelope: List<Float>,
+        fps: Int,
+        bgmStyle: com.example.data.model.BgmStyle
+    ): Boolean {
+        RandomAccessFile(srcVoiceWav, "r").use { raf ->
+            if (raf.length() < 44) return false
+            val header = ByteArray(12)
+            raf.readFully(header)
+            if (String(header, 0, 4) != "RIFF" || String(header, 8, 4) != "WAVE") return false
+
+            var sampleRate = 22050
+            var channels = 1
+            var bitsPerSample = 16
+            var dataOffset = -1L
+            var dataSize = 0L
+
+            val chunkHeader = ByteArray(8)
+            while (raf.filePointer + 8 <= raf.length()) {
+                raf.readFully(chunkHeader)
+                val chunkId = String(chunkHeader, 0, 4)
+                val chunkSize = ByteBuffer.wrap(chunkHeader, 4, 4)
+                    .order(ByteOrder.LITTLE_ENDIAN)
+                    .int.toLong() and 0xFFFFFFFFL
+                when (chunkId) {
+                    "fmt " -> {
+                        val fmtBytes = ByteArray(min(chunkSize, 64L).toInt())
+                        raf.readFully(fmtBytes)
+                        val bb = ByteBuffer.wrap(fmtBytes).order(ByteOrder.LITTLE_ENDIAN)
+                        if (fmtBytes.size >= 16) {
+                            bb.short
+                            channels = bb.short.toInt().coerceAtLeast(1)
+                            sampleRate = bb.int.coerceAtLeast(8000)
+                            bb.int
+                            bb.short
+                            bitsPerSample = bb.short.toInt().coerceAtLeast(8)
+                        }
+                        if (chunkSize > fmtBytes.size) {
+                            raf.seek(raf.filePointer + (chunkSize - fmtBytes.size))
+                        }
+                    }
+                    "data" -> {
+                        dataOffset = raf.filePointer
+                        dataSize = min(chunkSize, raf.length() - dataOffset)
+                        break
+                    }
+                    else -> {
+                        val skip = chunkSize + (chunkSize % 2)
+                        raf.seek(min(raf.length(), raf.filePointer + skip))
+                    }
+                }
+            }
+
+            if (dataOffset < 0 || dataSize <= 0 || bitsPerSample != 16) return false
+
+            val pcmBytes = ByteArray(dataSize.toInt())
+            raf.seek(dataOffset)
+            raf.readFully(pcmBytes)
+
+            val bytesPerSample = 2
+            val totalSampleFrames = pcmBytes.size / (bytesPerSample * channels)
+            val twoPi = 2.0 * Math.PI
+            val tempoBpm = if (bgmStyle == com.example.data.model.BgmStyle.Energetic) 118.0 else 96.0
+            val beatSec = 60.0 / tempoBpm
+            // Warm major/suspended commercial chord progression (C4-G4-Am-F)
+            val rootFreqs = doubleArrayOf(261.63, 196.00, 220.00, 174.61)
+
+            for (frame in 0 until totalSampleFrames) {
+                val t = frame.toDouble() / sampleRate.toDouble()
+                val envIdx = ((t * fps).toInt()).coerceIn(0, max(0, voiceEnvelope.lastIndex))
+                val speechLevel = voiceEnvelope.getOrElse(envIdx) { 0f }
+                // Auto-duck BGM cleanly when voice is active
+                val duckFactor = (1.0 - (speechLevel * 0.62)).coerceIn(0.32, 1.0)
+                val baseGain = if (bgmStyle == com.example.data.model.BgmStyle.Energetic) 0.16 else 0.12
+
+                val barIndex = ((t / (beatSec * 2.0)).toInt()) % rootFreqs.size
+                val root = rootFreqs[barIndex]
+                val third = root * 1.2599 // major third
+                val fifth = root * 1.4983
+
+                val pad = (
+                    kotlin.math.sin(twoPi * root * t) * 0.45 +
+                        kotlin.math.sin(twoPi * third * t) * 0.30 +
+                        kotlin.math.sin(twoPi * fifth * t) * 0.25
+                    )
+
+                val beatPos = (t % beatSec) / beatSec
+                val pulseEnv = kotlin.math.exp(-beatPos * if (bgmStyle == com.example.data.model.BgmStyle.Energetic) 6.0 else 8.5)
+                val subPulse = kotlin.math.sin(twoPi * (root * 0.5) * t) * pulseEnv * 0.48
+
+                val bgmSample = ((pad * 0.65 + subPulse * 0.55) * baseGain * duckFactor * 32767.0).toInt()
+
+                for (ch in 0 until channels) {
+                    val byteIdx = (frame * channels + ch) * 2
+                    val lo = pcmBytes[byteIdx].toInt() and 0xFF
+                    val hi = pcmBytes[byteIdx + 1].toInt()
+                    val voiceSample = (hi shl 8) or lo
+                    val mixed = (voiceSample + bgmSample).coerceIn(-32767, 32767)
+                    pcmBytes[byteIdx] = (mixed and 0xFF).toByte()
+                    pcmBytes[byteIdx + 1] = ((mixed shr 8) and 0xFF).toByte()
+                }
+            }
+
+            java.io.FileOutputStream(dstMixedWav).use { fos ->
+                val totalDataLen = pcmBytes.size.toLong()
+                val byteRate = sampleRate.toLong() * channels * 2
+                val outHeader = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+                    put("RIFF".toByteArray(Charsets.US_ASCII))
+                    putInt((36L + totalDataLen).toInt())
+                    put("WAVE".toByteArray(Charsets.US_ASCII))
+                    put("fmt ".toByteArray(Charsets.US_ASCII))
+                    putInt(16)
+                    putShort(1) // PCM
+                    putShort(channels.toShort())
+                    putInt(sampleRate)
+                    putInt(byteRate.toInt())
+                    putShort((channels * 2).toShort())
+                    putShort(16)
+                    put("data".toByteArray(Charsets.US_ASCII))
+                    putInt(totalDataLen.toInt())
+                }
+                fos.write(outHeader.array())
+                fos.write(pcmBytes)
+            }
+            return true
+        }
     }
 
     private suspend fun synthesizeToWavFile(
