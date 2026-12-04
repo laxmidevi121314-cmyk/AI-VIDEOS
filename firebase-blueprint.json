@@ -1,0 +1,162 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated creator profile and studio preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the profile owner."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Creator display name."
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "enum": ["hi-IN", "en-IN", "en-US"],
+          "description": "Default speech synthesis and AI script language tag."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on update."
+        }
+      },
+      "required": ["userId", "displayName", "preferredLanguage", "createdAt", "updatedAt"]
+    },
+    "TalkingProject": {
+      "title": "TalkingProject",
+      "description": "AI talking photo video project configuration, dialogue script, calibration, and export metadata.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner UID matching parent user document."
+        },
+        "title": {
+          "type": "string",
+          "description": "Project title."
+        },
+        "scriptText": {
+          "type": "string",
+          "description": "Spoken dialogue script in Hindi, Hinglish, or English."
+        },
+        "languageTag": {
+          "type": "string",
+          "enum": ["hi-IN", "en-IN", "en-US"],
+          "description": "BCP-47 voice language tag."
+        },
+        "mood": {
+          "type": "string",
+          "enum": ["Natural", "Energetic", "Calm", "Dramatic", "NewsAnchor", "Shayari"],
+          "description": "Delivery tone for AI script generation and animation."
+        },
+        "voicePitch": {
+          "type": "number",
+          "description": "Speech synthesis pitch multiplier (0.6 to 1.5)."
+        },
+        "voiceSpeed": {
+          "type": "number",
+          "description": "Speech synthesis rate multiplier (0.6 to 1.5)."
+        },
+        "mouthX": {
+          "type": "number",
+          "description": "Normalized horizontal mouth center coordinate (0.1 to 0.9)."
+        },
+        "mouthY": {
+          "type": "number",
+          "description": "Normalized vertical mouth center coordinate (0.1 to 0.9)."
+        },
+        "mouthWidth": {
+          "type": "number",
+          "description": "Normalized mouth width ratio (0.05 to 0.5)."
+        },
+        "headTiltScale": {
+          "type": "number",
+          "description": "Head motion and blink expressiveness multiplier (0.0 to 2.0)."
+        },
+        "captionStyle": {
+          "type": "string",
+          "enum": ["Neon", "Classic", "Minimal", "None"],
+          "description": "Video subtitle overlay preset."
+        },
+        "frameStyle": {
+          "type": "string",
+          "enum": ["Cinema", "Podcast", "NeonPulse", "Clean"],
+          "description": "Visual studio frame overlay preset."
+        },
+        "photoLabel": {
+          "type": "string",
+          "description": "AI-detected subject label or user description."
+        },
+        "durationSec": {
+          "type": "number",
+          "description": "Synthesized speech duration in seconds."
+        },
+        "exportedVideo": {
+          "type": "boolean",
+          "description": "Whether an MP4 video has been rendered for this project."
+        },
+        "localPhotoFile": {
+          "type": "string",
+          "description": "Optional on-device filename inside app filesDir/photos."
+        },
+        "localVideoFile": {
+          "type": "string",
+          "description": "Optional on-device filename inside app filesDir/videos."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on update."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "scriptText",
+        "languageTag",
+        "mood",
+        "voicePitch",
+        "voiceSpeed",
+        "mouthX",
+        "mouthY",
+        "mouthWidth",
+        "headTiltScale",
+        "captionStyle",
+        "frameStyle",
+        "photoLabel",
+        "durationSec",
+        "exportedVideo",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "User profile and studio language preferences."
+    },
+    "/users/{userId}/projects/{projectId}": {
+      "schema": {
+        "$ref": "#/entities/TalkingProject"
+      },
+      "description": "User-owned talking photo video projects."
+    }
+  }
+}

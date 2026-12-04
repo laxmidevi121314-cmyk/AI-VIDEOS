@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">BoltiPhoto</string>
+    <string name="tagline_studio">Make any photo speak with AI</string>
+    <string name="auth_title">Bring Any Photo to Life</string>
+    <string name="auth_subtitle">Upload a portrait, generate expressive AI dialogue, and export a talking video in seconds.</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="nav_studio">Studio</string>
+    <string name="nav_videos">My Videos</string>
+    <string name="nav_account">Account</string>
+    <string name="upload_photo">Upload Photo</string>
+    <string name="use_demo_portrait">Use Studio Portrait</string>
+    <string name="ai_detect_face">AI Calibrate Face</string>
+    <string name="ai_write_script">AI Write Script</string>
+    <string name="preview_speaking">Preview Speaking</string>
+    <string name="stop_preview">Stop Speaking</string>
+    <string name="export_mp4">Export MP4 Video</string>
+    <string name="share_video">Share Video</string>
+    <string name="save_project">Save Project</string>
+    <string name="sign_out">Sign Out</string>
+</resources>

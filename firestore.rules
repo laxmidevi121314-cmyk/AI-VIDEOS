@@ -1,0 +1,133 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidLanguageTag(tag) {
+      return tag is string && tag in ['hi-IN', 'en-IN', 'en-US'];
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             isValidLanguageTag(data.preferredLanguage);
+    }
+
+    function isValidTalkingProject(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.title is string &&
+             data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.scriptText is string &&
+             data.scriptText.size() >= 1 && data.scriptText.size() <= 2000 &&
+             isValidLanguageTag(data.languageTag) &&
+             data.mood is string &&
+             data.mood in ['Natural', 'Energetic', 'Calm', 'Dramatic', 'NewsAnchor', 'Shayari'] &&
+             data.voicePitch is number && data.voicePitch >= 0.6 && data.voicePitch <= 1.5 &&
+             data.voiceSpeed is number && data.voiceSpeed >= 0.6 && data.voiceSpeed <= 1.5 &&
+             data.mouthX is number && data.mouthX >= 0.1 && data.mouthX <= 0.9 &&
+             data.mouthY is number && data.mouthY >= 0.1 && data.mouthY <= 0.9 &&
+             data.mouthWidth is number && data.mouthWidth >= 0.05 && data.mouthWidth <= 0.5 &&
+             data.headTiltScale is number && data.headTiltScale >= 0.0 && data.headTiltScale <= 2.0 &&
+             data.captionStyle is string &&
+             data.captionStyle in ['Neon', 'Classic', 'Minimal', 'None'] &&
+             data.frameStyle is string &&
+             data.frameStyle in ['Cinema', 'Podcast', 'NeonPulse', 'Clean'] &&
+             data.photoLabel is string &&
+             data.photoLabel.size() <= 100 &&
+             data.durationSec is number && data.durationSec >= 0.0 && data.durationSec <= 300.0 &&
+             data.exportedVideo is bool &&
+             (!('localPhotoFile' in data) || (data.localPhotoFile is string && data.localPhotoFile.size() <= 200)) &&
+             (!('localVideoFile' in data) || (data.localVideoFile is string && data.localVideoFile.size() <= 200));
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == userId &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'preferredLanguage', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'preferredLanguage', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'preferredLanguage', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /projects/{projectId} {
+        allow get: if isOwner(userId) && isValidId(projectId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(projectId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'scriptText', 'languageTag', 'mood',
+                           'voicePitch', 'voiceSpeed', 'mouthX', 'mouthY', 'mouthWidth',
+                           'headTiltScale', 'captionStyle', 'frameStyle', 'photoLabel',
+                           'durationSec', 'exportedVideo', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'scriptText', 'languageTag', 'mood',
+                           'voicePitch', 'voiceSpeed', 'mouthX', 'mouthY', 'mouthWidth',
+                           'headTiltScale', 'captionStyle', 'frameStyle', 'photoLabel',
+                           'durationSec', 'exportedVideo', 'localPhotoFile', 'localVideoFile',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidTalkingProject(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(projectId) &&
+                         isValidTalkingProject(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'scriptText', 'languageTag', 'mood',
+                           'voicePitch', 'voiceSpeed', 'mouthX', 'mouthY', 'mouthWidth',
+                           'headTiltScale', 'captionStyle', 'frameStyle', 'photoLabel',
+                           'durationSec', 'exportedVideo', 'localPhotoFile', 'localVideoFile',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(projectId);
+      }
+    }
+  }
+}

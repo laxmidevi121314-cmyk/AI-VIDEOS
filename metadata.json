@@ -1,0 +1,6 @@
+{
+  "name": "BoltiPhoto",
+  "description": "AI talking photo video creator with Gemini script generation, expressive voice synthesis, animated lip-sync preview, and MP4 video export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
