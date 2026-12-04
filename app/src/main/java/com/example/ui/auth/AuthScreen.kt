@@ -283,6 +283,7 @@ fun AuthScreen(
                         scope = scope,
                         onAuthCancelled = {
                             isSigningIn = false
+                            errorMessage = "Sign-in was cancelled. Select a Google account to continue."
                         }
                     )
                 },
